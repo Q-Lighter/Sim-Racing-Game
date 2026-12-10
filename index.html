@@ -11,9 +11,11 @@ canvas{display:block}
 .bar{height:8px;background:#ffffff30;border-radius:4px;margin:5px 0;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#4ade80}
 button{background:#ffffff22;color:#fff;border:1px solid #ffffff55;border-radius:6px;padding:4px 10px;margin-right:4px;cursor:pointer;font:inherit}
 button.on{background:#fff;color:#0b1e3a}
+#board{right:16px;top:200px;font-size:13px}#cd{position:fixed;left:0;right:0;top:22%;text-align:center;font-size:84px;font-weight:800;text-shadow:0 3px 12px #0008;pointer-events:none}
 </style></head><body>
 <div id="top" class="p"><div id="btns"></div><div id="laps"></div></div>
 <div id="help" class="p">W / Up: throttle<br>S / Down: brake, reverse<br>A D / Left Right: steer<br>1 2 3: car class &nbsp; C: livery<br>T: new tyres + fuel (cycles compound)<br>R: back on track</div>
+<div id="board" class="p"></div><div id="cd"></div>
 <div id="hud" class="p"><div id="spd">0<small> km/h</small></div><div id="gear"></div>
 <div class="bar"><i id="rpm" style="background:#fbbf24"></i></div><div id="tyre"></div><div class="bar"><i id="tb"></i></div><div id="fuel"></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -63,10 +65,10 @@ ribbon(ROAD/2,ROAD/2+1.2,.05,i=>i%2?red:wht);ribbon(-ROAD/2-1.2,-ROAD/2,.05,i=>i
 
 // ---------- voxel car builder (blocks, X mirrored, +Z forward) ----------
 let liv=0,car;
-function buildCar(key){
+function buildCar(key,colr){
  const c=CARS[key],root=new THREE.Group(),sc=new THREE.Group(),body=new THREE.Group(),mats={};
  for(const k in COL)mats[k]=new THREE.MeshLambertMaterial({color:COL[k]});
- mats.body.color.set(LIV[liv]); // material ID 0: swappable livery
+ mats.body.color.set(colr||LIV[liv]); // material ID 0: swappable livery
  sc.scale.setScalar(BLOCK);root.add(sc);sc.add(body);
  const add=(a,b,y0,y1,z0,z1,m)=>{const g=new THREE.Mesh(new THREE.BoxGeometry(b-a,y1-y0,z1-z0),mats[m]);g.position.set((a+b)/2,(y0+y1)/2,(z0+z1)/2);body.add(g)};
  const b=(x0,x1,y0,y1,z0,z1,m)=>{if(x0===0)add(-x1,x1,y0,y1,z0,z1,m);else{add(x0,x1,y0,y1,z0,z1,m);add(-x1,-x0,y0,y1,z0,z1,m)}};
@@ -99,13 +101,13 @@ function buildCar(key){
 // ---------- game state ----------
 let cur='hypercar',comp='medium',tire=100,fuel=85,T=0,started=false,lapStart=0,lastLap=0,bestLap=Infinity,laps=0,half=false;
 const s={x:0,z:0,h:0,v:0,steer:0,gear:0,roll:0,pitch:0},keys={};
-let idx=0,first=true,camH=0,rpm=0,thr=0;
+let idx=0,first=true,camH=0,rpm=0,thr=0,goAt=0;
 const near=()=>{let best=1e18,bi=idx;const n=first?N:41;
  for(let k=0;k<n;k++){const i=first?k:(idx-20+k+N)%N,dx=s.x-P[i].x,dz=s.z-P[i].z,d=dx*dx+dz*dz;if(d<best){best=d;bi=i}}
  first=false;idx=bi;return Math.sqrt(best)};
 function place(i){s.x=P[i].x;s.z=P[i].z;s.h=Math.atan2(Tn[i].x,Tn[i].z);s.v=0;s.steer=0;s.gear=0;idx=i;first=true;camH=s.h}
 function setCar(k){if(car)scene.remove(car.root);cur=k;car=buildCar(k);fuel=CARS[k].fuel;tire=100;
- started=false;bestLap=Infinity;lastLap=0;laps=0;half=false;place(N-10);
+ started=false;bestLap=Infinity;lastLap=0;laps=0;half=false;place(N-10);spawnAI();goAt=T+5;
  btns.innerHTML=Object.keys(CARS).map((q,i)=>`<button class="${q===k?'on':''}" onclick="setCar('${q}')">${i+1} ${CARS[q].name}</button>`).join('')}
 const fmt=t=>isFinite(t)&&t>0?Math.floor(t/60)+':'+(t%60).toFixed(3).padStart(6,'0'):'--';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -119,12 +121,78 @@ addEventListener('keydown',e=>{keys[e.code]=1;snd();
  if(e.code.startsWith('Arrow'))e.preventDefault()});
 addEventListener('keyup',e=>keys[e.code]=0);
 
+// ---------- AI opponents ----------
+const SEG=P[0].distanceTo(P[1]),TL=SEG*N,RANK={gt3:1,lmp2:2,hypercar:3};
+const PRE={amateur:{vr:1.4,early:12,mis:.04,base:.965},pro:{vr:.6,early:5,mis:.015,base:.985},factory:{vr:.2,early:0,mis:.004,base:1}};
+const sk=new Float32Array(N); // signed curvature, + = left
+for(let i=0;i<N;i++){const a=Tn[(i+N-3)%N],b=Tn[(i+3)%N];sk[i]=Math.atan2(a.z*b.x-a.x*b.z,a.x*b.x+a.z*b.z)/(6*SEG)}
+const profs={};
+function profile(k){if(profs[k])return profs[k];const c=CARS[k],pr=new Float32Array(N),aB=c.brkG*G*.7,dsh=.15+.25*c.cl;
+ for(let i=0;i<N;i++){let m=1e-4;for(let d=-4;d<=4;d++)m=Math.max(m,Math.abs(sk[(i+d+N)%N]));let v=100;
+  for(let q=0;q<4;q++)v=Math.min(100,Math.sqrt(c.latG*(1-dsh*(1-Math.min(1,v*v/4900)))*.85*G/m));pr[i]=v}
+ for(let l=0;l<2;l++)for(let i=N-1;i>=0;i--){const j=(i+1)%N;pr[i]=Math.min(pr[i],Math.sqrt(pr[j]*pr[j]+2*aB*SEG))}
+ return profs[k]=pr}
+let ai=[];
+const pProg=()=>started?laps*N+idx:idx-N;
+function placeAI(a,dt){
+ const fl=Math.floor(a.u),i0=((fl%N)+N)%N,i1=(i0+1)%N,f=a.u-fl,n0=Nm[i0],n1=Nm[i1];
+ const x=P[i0].x+(P[i1].x-P[i0].x)*f+(n0.x+(n1.x-n0.x)*f)*a.off,z=P[i0].z+(P[i1].z-P[i0].z)*f+(n0.z+(n1.z-n0.z)*f)*a.off;
+ if(!dt)a.h=Math.atan2(Tn[i0].x,Tn[i0].z);
+ else if(a.v>.5){const nh=Math.atan2(x-a.x,z-a.z),dh=Math.atan2(Math.sin(nh-a.h),Math.cos(nh-a.h));a.yaw=dh/dt;a.h+=dh*Math.min(1,dt*10)}
+ a.x=x;a.z=z;const r=a.car;r.root.position.set(x,0,z);r.root.rotation.y=a.h;
+ a.roll+=((a.yaw*a.v/G)*(a.c.roll/a.c.latG)*D2R*1.5-a.roll)*Math.min(1,dt*8);r.body.rotation.z=a.roll;
+ r.pivots.forEach(p=>p.rotation.y=clamp(a.yaw*.15,-.4,.4));r.rolls.forEach(q=>q.rotation.x+=a.v*dt/RW)}
+function spawnAI(){ai.forEach(a=>scene.remove(a.car.root));ai=[];
+ const pool=['hypercar','hypercar','lmp2','lmp2','gt3','gt3','gt3','gt3'].sort(()=>Math.random()-.5);
+ pool.forEach((k,n)=>{const c=CARS[k],pr=PRE[k==='gt3'?['amateur','pro','pro'][n%3]:['pro','factory','factory'][n%3]];
+  const col=new THREE.Color().setHSL((n*.382+.05)%1,.75,.5);
+  const a={k,c,col,car:buildCar(k,col),u:-4-1.8*n,prog:-4-1.8*n,off:n%2?3.5:-3.5,v:0,h:0,x:0,z:0,yaw:0,roll:0,rank:RANK[k],
+   pace:pr.base*(1+(Math.random()-.5)*pr.vr/45),early:Math.round(pr.early/SEG),mis:pr.mis,mt:0,tgtOff:0};
+  placeAI(a,0);ai.push(a)})}
+function aiStep(dt){
+ const racing=T>=goAt,off=(s.x-P[idx].x)*Nm[idx].x+(s.z-P[idx].z)*Nm[idx].z;
+ const all=[{prog:pProg(),off,v:s.v,rank:RANK[cur]},...ai];
+ for(const a of ai){
+  const c=a.c,i=((Math.floor(a.u)%N)+N)%N,pr=profile(a.k),straight=Math.abs(sk[i])<.003;
+  let tgt=Math.min(pr[i],pr[(i+a.early)%N])*a.pace;
+  a.tgtOff=clamp(sk[(i+8)%N]*250,-3,3); // take the inside of the corner ahead
+  a.mt-=dt;if(a.mt<=0&&Math.random()<a.mis*a.v*dt/TL)a.mt=2; // random driver mistake
+  if(a.mt>0){tgt*=.72;if(a.mt>1)a.tgtOff+=3}
+  for(const o of all){if(o===a)continue;
+   let d=(o.prog-a.u)*SEG;d=((d+TL/2)%TL+TL)%TL-TL/2;const lat=o.off-a.off;
+   if(d>0&&d<45&&Math.abs(lat)<3.4){ // car ahead: pick a side and commit inside 22 m, or when much faster
+    const side=[o.off-3.8,o.off+3.8].filter(q=>Math.abs(q)<5.3).sort((p,q)=>Math.abs(p-a.off)-Math.abs(q-a.off))[0];
+    if(side!==undefined&&(d<22||o.v<a.v-3))a.tgtOff=side;
+    if(d<9&&Math.abs(lat)<2.6)tgt=Math.min(tgt,o.v*.97)}
+   if(d<0&&o.rank>a.rank){ // faster class behind (blue flag): hold one side on straights, lift when alongside
+    if(d>-(a.rank===1?45:8)&&straight)a.tgtOff=-3.4;
+    if(d>-6&&Math.abs(lat)<3)tgt*=.9}}
+  const aB=c.brkG*G*.7;let acc;
+  if(!racing)acc=-a.v*3;
+  else if(a.v>tgt)acc=-Math.min(aB,4*(a.v-tgt)+1);
+  else{const dr=.5*1.2*c.cd*c.A*a.v*a.v/c.mass+.015*G,
+   pw=.9*c.tq*.7*c.red*2*Math.PI/60*(c.hyb&&a.v>c.hyb/3.6?1.1:1)/(c.mass*Math.max(a.v,8));
+   acc=Math.min(pw-dr,c.latG*(1-(.15+.25*c.cl))*G*.85,6*(tgt-a.v))}
+  a.v=Math.max(0,a.v+acc*dt);a.u+=a.v*dt/SEG;a.prog=a.u;
+  a.off+=clamp(clamp(a.tgtOff,-5.5,5.5)-a.off,-4*dt,4*dt);placeAI(a,dt)}}
+function collide(v){const sn=Math.sin(s.h),cs=Math.cos(s.h);
+ for(const a of ai){const dx=a.x-s.x,dz=a.z-s.z,lz=dx*sn+dz*cs,lx=dx*cs-dz*sn,px=2.3-Math.abs(lx),pz=4.6-Math.abs(lz);
+  if(px>0&&pz>0){if(px<pz){const m=-Math.sign(lx)*px;s.x+=m*cs;s.z-=m*sn;v*=.98}
+   else{const m=-Math.sign(lz)*pz;s.x+=m*sn;s.z+=m*cs;if(lz>0)v=Math.min(v,a.v)}}}
+ return v}
+let hf=0;
+function hudAI(){const rem=goAt-T;cdEl.textContent=rem>3?'Get ready':rem>0?Math.ceil(rem):rem>-1?'GO':'';
+ if(++hf%8)return;const L=[{n:'YOU ('+CARS[cur].name+')',p:pProg(),me:1,col:'#fff'}];
+ ai.forEach(a=>L.push({n:CARS[a.k].name,p:a.u,col:'#'+a.col.getHexString()}));L.sort((x,y)=>y.p-x.p);
+ boardEl.innerHTML=L.map((q,i)=>`<div style="${q.me?'font-weight:700;color:#fbbf24':''}">${i+1} <span style="color:${q.col}">■</span> ${q.n}</div>`).join('')}
+const cdEl=document.getElementById('cd'),boardEl=document.getElementById('board');
+
 function step(dt){
  const c=CARS[cur],tc=TIRES[comp],old=idx,dist=near(),on=dist<ROAD/2+1.2;
  if(old>N*.85&&idx<N*.15){if(!started){started=true;lapStart=T}else if(half){lastLap=T-lapStart;bestLap=Math.min(bestLap,lastLap);lapStart=T;laps++}half=false}
  if(idx>N*.4&&idx<N*.6)half=true;
  const up=keys.ArrowUp||keys.KeyW,dn=keys.ArrowDown||keys.KeyS,lt=keys.ArrowLeft||keys.KeyA,rt=keys.ArrowRight||keys.KeyD;
- thr=up&&fuel>0?1:0;let v=s.v;const av=Math.abs(v);
+ const racing=T>=goAt;thr=up&&fuel>0&&racing?1:0;let v=s.v;const av=Math.abs(v);
  // grip: lateral-G figure from your data, downforce (CL) shifts grip toward high speed
  const mu=tc.g*wearF(tire)*(on?1:.5),dfShare=.15+.25*c.cl,dfk=1-dfShare*(1-Math.min(1,v*v/4900)),gripG=c.latG*dfk*mu;
  // gearbox
@@ -142,7 +210,7 @@ function step(dt){
  const tgt=(lt?1:0)-(rt?1:0),rate=tgt?3.2:5;s.steer+=clamp(tgt-s.steer,-rate*dt,rate*dt);
  const delta=s.steer*c.steer*D2R/(1+(av/22)**2);let yaw=v/(c.wb*BLOCK)*Math.tan(delta);
  const lim=gripG*G/Math.max(av,1);yaw=clamp(yaw,-lim,lim);
- s.h+=yaw*dt;s.x+=Math.sin(s.h)*v*dt;s.z+=Math.cos(s.h)*v*dt;
+ s.h+=yaw*dt;s.x+=Math.sin(s.h)*v*dt;s.z+=Math.cos(s.h)*v*dt;aiStep(dt);v=collide(v);s.v=v;
  const latA=yaw*v;s.roll+=((latA/G)*(c.roll/c.latG)*D2R*1.5-s.roll)*Math.min(1,dt*8); // roll from body-roll data
  const km=Math.abs(v)*dt/1000;tire=Math.max(0,tire-tc.w*km*(1+Math.abs(latA)/G));fuel=Math.max(0,fuel-c.burn*km);
  // visuals
@@ -160,7 +228,7 @@ function step(dt){
  tyreEl.textContent='Tyres: '+comp+' '+tire.toFixed(0)+'%  (grip x'+(tc.g*wearF(tire)).toFixed(2)+')';
  tb.style.width=tire+'%';tb.style.background=tire>40?'#4ade80':tire>15?'#fbbf24':'#ef4444';
  fuelEl.textContent='Fuel: '+fuel.toFixed(1)+' L';
- laps_.innerHTML='Lap '+(laps+1)+' &nbsp; Now '+fmt(started?T-lapStart:0)+'<br>Last '+fmt(lastLap)+' &nbsp; Best '+fmt(bestLap)}
+ laps_.innerHTML='Lap '+(laps+1)+' &nbsp; Now '+fmt(started?T-lapStart:0)+'<br>Last '+fmt(lastLap)+' &nbsp; Best '+fmt(bestLap);hudAI()}
 const rpmEl=document.getElementById('rpm'),tyreEl=document.getElementById('tyre'),fuelEl=document.getElementById('fuel'),laps_=document.getElementById('laps');
 setCar('hypercar');
 let tp=performance.now();
