@@ -1,0 +1,10 @@
+html,body{margin:0;height:100%;overflow:hidden;background:#8fc4ea;font-family:system-ui,sans-serif;color:#fff}
+canvas{display:block}
+.p{position:fixed;background:#0b1e3acc;border-radius:10px;padding:10px 14px;font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums}
+#top{left:16px;top:16px}#help{right:16px;top:16px;font-size:13px}#hud{left:16px;bottom:16px;min-width:230px}
+#spd{font-size:46px;font-weight:700;line-height:1}#spd small{font-size:14px;font-weight:400}
+.bar{height:8px;background:#ffffff30;border-radius:4px;margin:5px 0;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#4ade80}
+button{background:#ffffff22;color:#fff;border:1px solid #ffffff55;border-radius:6px;padding:4px 10px;margin-right:4px;cursor:pointer;font:inherit}
+button.on{background:#fff;color:#0b1e3a}
+#board{right:16px;top:290px;font-size:13px}#cd{position:fixed;left:0;right:0;top:22%;text-align:center;font-size:84px;font-weight:800;text-shadow:0 3px 12px #0008;pointer-events:none}
+#help{max-width:310px}
