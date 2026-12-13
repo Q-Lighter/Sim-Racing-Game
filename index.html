@@ -6,8 +6,14 @@
 <div id="top" class="p"><div id="btns"></div><div id="laps"></div><button onclick="tog()">⚙ Settings (Esc)</button></div>
 <div id="help" class="p">W / Up: throttle<br>S / Down: brake, reverse<br>A D / Left Right: steer<br>1 2 3: car class &nbsp; C: livery<br>T: tyre compound for next stop<br>Pit: lane on the right, stop on the yellow box<br>Esc / M: settings (pauses)<br>🎮 Xbox: LS steer · RT / LT gas, brake · B reset · X tyres · Y livery · D-pad ← → class · Start menu<br>R: back on track</div>
 <div id="board" class="p"></div><div id="cd"></div>
+<div id="msg"></div><div id="lights"><i></i><i></i><i></i><i></i><i></i></div>
 <div id="pit" class="p" style="display:none;left:50%;bottom:16px;transform:translateX(-50%);font-size:16px"></div>
-<div id="menu" class="p" style="display:none;left:50%;top:50%;transform:translate(-50%,-50%);min-width:320px;font-size:15px;z-index:9"><b style="font-size:18px">Settings</b><br>AI difficulty<div id="sk" style="margin:6px 0 10px"></div>AI pace <span id="pv">100%</span><br><input id="pace" type="range" min="90" max="105" value="100" style="width:100%"><br>Tyre and fuel use (stint length)<div id="wr" style="margin:6px 0 12px"></div><button onclick="tog()">Resume</button></div>
+<div id="menu" class="p" style="display:none;left:50%;top:50%;transform:translate(-50%,-50%);min-width:320px;font-size:15px;z-index:9"><b style="font-size:18px">Settings</b><br>AI difficulty<div id="sk" style="margin:6px 0 10px"></div>AI pace <span id="pv">100%</span><br><input id="pace" type="range" min="90" max="105" value="100" style="width:100%"><br>Tyre and fuel use (stint length)<div id="wr" style="margin:6px 0 12px"></div>Cars on track (max 60): <b id="nt">9</b>
+<div>Hypercar <span id="nhv">2</span><input id="nh" type="range" min="0" max="40" value="2" style="width:100%" oninput="setN()"></div>
+<div>LMP2 <span id="nlv">2</span><input id="nl" type="range" min="0" max="40" value="2" style="width:100%" oninput="setN()"></div>
+<div>GT3 <span id="ngv">4</span><input id="ng" type="range" min="0" max="40" value="4" style="width:100%" oninput="setN()"></div>
+<div style="margin:8px 0"><button id="fm" onclick="S.form=!S.form;this.textContent='Formation lap: '+(S.form?'on':'off')">Formation lap: on</button></div>
+<button onclick="tog()">Resume</button> <button onclick="restartRace()">Restart race</button></div>
 <div id="hud" class="p"><div id="spd">0<small> km/h</small></div><div id="gear"></div>
 <div class="bar"><i id="rpm" style="background:#fbbf24"></i></div><div id="tyre"></div><div class="bar"><i id="tb"></i></div><div id="fuel"></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
